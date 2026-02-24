@@ -7,6 +7,7 @@ using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.Mvc;
 using System.Security.Claims;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.AspNetCore.RateLimiting;
 
 namespace BizSecureDemo22180012.Controllers
 {
@@ -45,41 +46,65 @@ namespace BizSecureDemo22180012.Controllers
             return RedirectToAction("Login");
         }
 
-        [HttpGet]
-        public IActionResult Login() => View(new LoginVm());
+        //[HttpGet]
+        //public IActionResult Login() => View(new LoginVm());
 
+        [EnableRateLimiting("login")]
         [HttpPost]
         [ValidateAntiForgeryToken]
         public async Task<IActionResult> Login(LoginVm vm)
         {
             if (!ModelState.IsValid) return View(vm);
-
             var email = vm.Email.Trim().ToLowerInvariant();
             var user = await _db.Users.FirstOrDefaultAsync(u => u.Email == email);
-
-            if (user == null ||
-                _hasher.VerifyHashedPassword(user, user.PasswordHash, vm.Password) == PasswordVerificationResult.Failed)
+            // Do not reveal whether user exists
+            if (user == null)
             {
-                ModelState.AddModelError("", "Грешен email или парола.");
+                ModelState.AddModelError("", "Wrong email or password.");
                 return View(vm);
             }
-
+            // Check lockout
+            if (user.LockoutUntilUtc != null && user.LockoutUntilUtc > DateTime.UtcNow)
+            {
+                ModelState.AddModelError("", "Account is temporarily locked. Try again later.");
+                return View(vm);
+            }
+            // Wrong password
+            if (_hasher.VerifyHashedPassword(user, user.PasswordHash, vm.Password) == PasswordVerificationResult.Failed)
+            {
+                user.FailedLogins++;
+                if (user.FailedLogins >= 5)
+                {
+                    user.LockoutUntilUtc = DateTime.UtcNow.AddMinutes(5);
+                    user.FailedLogins = 0;
+                }
+                await _db.SaveChangesAsync();
+                ModelState.AddModelError("", "Wrong email or password.");
+                return View(vm);
+            }
+            // Success → reset counters
+            user.FailedLogins = 0;
+            user.LockoutUntilUtc = null;
+            await _db.SaveChangesAsync();
             var claims = new List<Claim>
-        {
+            {
             new(ClaimTypes.NameIdentifier, user.Id.ToString()),
             new(ClaimTypes.Name, user.Email)
-        };
-
-            var identity = new ClaimsIdentity(claims, CookieAuthenticationDefaults.AuthenticationScheme);
+            };
+            var identity = new ClaimsIdentity(claims,
+            CookieAuthenticationDefaults.AuthenticationScheme);
             await HttpContext.SignInAsync(CookieAuthenticationDefaults.AuthenticationScheme, new ClaimsPrincipal(identity));
             return RedirectToAction("Index", "Home");
         }
-
+        [HttpGet]
+        public IActionResult Login() => View(new LoginVm());
+        [HttpPost]
+        [ValidateAntiForgeryToken]
         public async Task<IActionResult> Logout()
         {
             await HttpContext.SignOutAsync(CookieAuthenticationDefaults.AuthenticationScheme);
             return RedirectToAction("Login");
         }
-    }
 
+    }
 }
