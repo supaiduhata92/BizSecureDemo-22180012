@@ -9,16 +9,17 @@
 <body class="bg-light">
     <nav class="navbar navbar-dark bg-dark">
         <div class="container">
-            <a class="navbar-brand" asp-controller="Home" asp-action="Index">BizSecureDemo</a>
+            <a class="navbar-brand" asp-controller="Home" asp-action="Index">BizSecureDemo</a>@*search bar button*@
             <div class="d-flex gap-2">
+                <a class="btn btn-outline-light btn-sm" asp-controller="Search" asp-action="Index">Search</a>
                 @if (User.Identity?.IsAuthenticated ?? false)
                 {
-                    <a class="btn btn-outline-light btn-sm" asp-controller="Home" asp-
-                       action="Index">Landing</a>
+                    <a class="btn btn-outline-light btn-sm" asp-controller="Home" asp-action="Index">Landing</a>
                     <form asp-controller="Account" asp-action="Logout" method="post" class="d-inline">
                         @Html.AntiForgeryToken()
                         <button type="submit" class="btn btn-outline-light btn-sm">Logout</button>
                     </form>
+                    
                 }
                 else
                 {
